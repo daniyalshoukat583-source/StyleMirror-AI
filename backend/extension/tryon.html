@@ -1,0 +1,76 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>StyleMirror AI - Virtual Try-On</title>
+
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            background: #171717;
+            color: white;
+            padding: 25px;
+            text-align: center;
+        }
+
+        h1 {
+            color: #d8a7ff;
+        }
+
+        .upload-box {
+            background: #262626;
+            padding: 25px;
+            margin: 20px auto;
+            border-radius: 12px;
+            max-width: 400px;
+        }
+
+        input {
+            margin: 15px;
+            max-width: 100%;
+        }
+
+        img {
+            max-width: 220px;
+            max-height: 280px;
+            display: block;
+            margin: 15px auto;
+            border-radius: 10px;
+        }
+
+        button {
+            background: #a855f7;
+            color: white;
+            border: none;
+            padding: 14px 25px;
+            border-radius: 8px;
+            cursor: pointer;
+        }
+    </style>
+</head>
+
+<body>
+
+    <h1>StyleMirror AI</h1>
+    <h2>Virtual Try-On</h2>
+    <p>See how clothes look on you with AI</p>
+
+    <div class="upload-box">
+        <h3>Upload Your Photo</h3>
+        <input type="file" id="personImage" accept="image/*">
+        <img id="personPreview" alt="Your photo preview">
+    </div>
+
+    <div class="upload-box">
+        <h3>Upload Clothing</h3>
+        <input type="file" id="clothingImage" accept="image/*">
+        <img id="clothingPreview" alt="Clothing preview">
+    </div>
+
+    <button id="generateBtn">Generate Try-On</button>
+
+    <script src="tryon.js"></script>
+</body>
+</html>

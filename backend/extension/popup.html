@@ -1,9 +1,11 @@
+
 <!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>StyleMirror AI</title>
+
     <style>
         body {
             width: 320px;
@@ -38,8 +40,25 @@
         button:hover {
             background: #9333ea;
         }
+
+        #detect {
+            background: #16a34a;
+        }
+
+        #detect:hover {
+            background: #15803d;
+        }
+
+        #result {
+            margin-top: 15px;
+            font-size: 13px;
+            text-align: center;
+            color: #d8a7ff;
+            overflow-wrap: anywhere;
+        }
     </style>
 </head>
+
 <body>
     <h2>StyleMirror AI</h2>
     <p>Your Personal AI Fashion Stylist</p>
@@ -47,6 +66,17 @@
     <button id="tryOn">Virtual Try-On</button>
     <button id="designer">Fashion Designer</button>
     <button id="stylist">AI Personal Stylist</button>
+    <button id="detect">Detect Product Image</button>
+
+    <p id="result">Ready to detect product images</p>
+
+<div id="imageGallery" style="
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 10px;
+    margin-top: 15px;
+"></div>
+
 
     <script src="popup.js"></script>
 </body>
