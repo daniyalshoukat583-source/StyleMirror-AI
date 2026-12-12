@@ -3,22 +3,25 @@ import os
 import io
 import tempfile
 import requests
+import shutil
 
-from PIL import Image
+from PIL import Image, ImageOps, ImageEnhance
 from dotenv import load_dotenv
-from gradio_client import Client
+from gradio_client import Client, handle_file
 from fastapi import FastAPI, UploadFile, File, HTTPException
 from fastapi.responses import FileResponse
 from starlette.concurrency import run_in_threadpool
+
 
 # Load environment variables
 load_dotenv(dotenv_path=os.path.join(os.path.dirname(__file__), ".env"))
 
 HF_TOKEN = os.getenv("HF_TOKEN")
 
+
 app = FastAPI(
     title="StyleMirror AI",
-    description="AI-powered Virtual Try-On and Fashion Designer",
+    description="AI-powered Virtual Try-On and Image Processing",
     version="1.0.0"
 )
 
@@ -69,6 +72,7 @@ def hf_check():
     }
 
 
+# Validate uploaded image
 def validate_image(image_bytes):
     try:
         image = Image.open(io.BytesIO(image_bytes))
@@ -78,51 +82,85 @@ def validate_image(image_bytes):
         return False
 
 
+# Image processing
+def process_image(image_bytes, output_path):
+    with Image.open(io.BytesIO(image_bytes)) as image:
+
+        # Correct image orientation
+        image = ImageOps.exif_transpose(image)
+
+        # Preserve original dimensions
+        original_width, original_height = image.size
+
+        # Convert to RGB
+        image = image.convert("RGB")
+
+        # Slightly improve sharpness
+        image = ImageEnhance.Sharpness(image).enhance(1.1)
+
+        # Save as lossless PNG
+        image.save(
+            output_path,
+            format="PNG",
+            optimize=True
+        )
+
+        return {
+            "width": original_width,
+            "height": original_height
+        }
+
+
 @app.post("/virtual-tryon")
 async def virtual_tryon(
     person_image: UploadFile = File(...),
     clothing_image: UploadFile = File(...)
 ):
+
     person_bytes = await person_image.read()
     clothing_bytes = await clothing_image.read()
 
+    # Validate person image
     if not validate_image(person_bytes):
         raise HTTPException(
             status_code=400,
             detail="Invalid person image."
         )
 
+    # Validate clothing image
     if not validate_image(clothing_bytes):
         raise HTTPException(
             status_code=400,
             detail="Invalid clothing image."
         )
 
+    output_path = None
+
     try:
-        # Save uploaded images temporarily
         with tempfile.TemporaryDirectory() as temp_dir:
+
             person_path = os.path.join(temp_dir, "person.png")
             clothing_path = os.path.join(temp_dir, "clothing.png")
 
-            with Image.open(io.BytesIO(person_bytes)) as image:
-                image.convert("RGB").save(person_path)
+            # Process person image
+            process_image(person_bytes, person_path)
 
-            with Image.open(io.BytesIO(clothing_bytes)) as image:
-                image.convert("RGB").save(clothing_path)
+            # Process clothing image
+            process_image(clothing_bytes, clothing_path)
 
-            # Connect to IDM-VTON AI model
+            # Connect to IDM-VTON
             client = Client("yisol/IDM-VTON")
 
-            # Run AI Virtual Try-On
+            # Generate virtual try-on
             result = await run_in_threadpool(
                 client.predict,
                 {
-                    "background": person_path,
+                    "background": handle_file(person_path),
                     "layers": [],
-                    "composite": person_path
+                    "composite": None
                 },
-                clothing_path,
-                "clothing garment",
+                handle_file(clothing_path),
+                "shirt",
                 True,
                 False,
                 30,
@@ -137,13 +175,18 @@ async def virtual_tryon(
             output_path = output_path.get("path")
 
         if not output_path or not os.path.isfile(output_path):
-            raise Exception("AI model did not return a valid image.")
+            raise Exception(
+                "AI model did not return a valid image."
+            )
 
         return FileResponse(
             output_path,
             media_type="image/png",
             filename="stylemirror-tryon.png"
         )
+
+    except HTTPException:
+        raise
 
     except Exception as error:
         raise HTTPException(
