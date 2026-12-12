@@ -3,9 +3,10 @@ import os
 import io
 import tempfile
 import requests
-import shutil
+import cv2
+import numpy as np
 
-from PIL import Image, ImageOps, ImageEnhance
+from PIL import Image, ImageOps
 from dotenv import load_dotenv
 from gradio_client import Client, handle_file
 from fastapi import FastAPI, UploadFile, File, HTTPException
@@ -13,15 +14,14 @@ from fastapi.responses import FileResponse
 from starlette.concurrency import run_in_threadpool
 
 
-# Load environment variables
+# Environment Configuration
 load_dotenv(dotenv_path=os.path.join(os.path.dirname(__file__), ".env"))
-
 HF_TOKEN = os.getenv("HF_TOKEN")
 
 
 app = FastAPI(
     title="StyleMirror AI",
-    description="AI-powered Virtual Try-On and Image Processing",
+    description="AI Virtual Try-On and Advanced Image Processing",
     version="1.0.0"
 )
 
@@ -48,6 +48,7 @@ def config_check():
 
 @app.get("/hf-check")
 def hf_check():
+
     if not HF_TOKEN:
         return {
             "status": "failed",
@@ -72,18 +73,19 @@ def hf_check():
     }
 
 
-# Validate uploaded image
+# Validate uploaded images
 def validate_image(image_bytes):
     try:
-        image = Image.open(io.BytesIO(image_bytes))
-        image.verify()
+        with Image.open(io.BytesIO(image_bytes)) as image:
+            image.verify()
         return True
     except Exception:
         return False
 
 
-# Image processing
+# Advanced Image Processing
 def process_image(image_bytes, output_path):
+
     with Image.open(io.BytesIO(image_bytes)) as image:
 
         # Correct image orientation
@@ -95,11 +97,82 @@ def process_image(image_bytes, output_path):
         # Convert to RGB
         image = image.convert("RGB")
 
-        # Slightly improve sharpness
-        image = ImageEnhance.Sharpness(image).enhance(1.1)
+        # Convert image to NumPy array
+        rgb_image = np.array(image)
 
-        # Save as lossless PNG
-        image.save(
+        # Convert RGB to OpenCV format
+        bgr_image = cv2.cvtColor(
+            rgb_image,
+            cv2.COLOR_RGB2BGR
+        )
+
+        # Grayscale image for quality analysis
+        gray = cv2.cvtColor(
+            bgr_image,
+            cv2.COLOR_BGR2GRAY
+        )
+
+        # Blur detection
+        blur_score = cv2.Laplacian(
+            gray,
+            cv2.CV_64F
+        ).var()
+
+        # Noise estimation
+        smooth = cv2.GaussianBlur(
+            gray,
+            (3, 3),
+            0
+        )
+
+        residual = (
+            gray.astype(np.float32)
+            - smooth.astype(np.float32)
+        )
+
+        noise_median = np.median(residual)
+
+        noise_level = np.median(
+            np.abs(residual - noise_median)
+        ) / 0.6745
+
+        # Controlled noise reduction
+        if noise_level > 8:
+            processed = cv2.bilateralFilter(
+                bgr_image,
+                5,
+                25,
+                25
+            )
+        else:
+            processed = bgr_image
+
+        # Detail-preserving sharpening
+        blurred = cv2.GaussianBlur(
+            processed,
+            (0, 0),
+            1.0
+        )
+
+        sharpened = cv2.addWeighted(
+            processed,
+            1.15,
+            blurred,
+            -0.15,
+            0
+        )
+
+        # Convert back to RGB
+        final_image = cv2.cvtColor(
+            sharpened,
+            cv2.COLOR_BGR2RGB
+        )
+
+        # Convert to PIL
+        final_pil = Image.fromarray(final_image)
+
+        # Save lossless PNG
+        final_pil.save(
             output_path,
             format="PNG",
             optimize=True
@@ -107,10 +180,54 @@ def process_image(image_bytes, output_path):
 
         return {
             "width": original_width,
-            "height": original_height
+            "height": original_height,
+            "blur_score": round(float(blur_score), 2),
+            "noise_level": round(float(noise_level), 2)
         }
 
+# Image Quality Testing API
+@app.post("/image-quality")
+async def image_quality(image: UploadFile = File(...)):
 
+    image_bytes = await image.read()
+
+    if not validate_image(image_bytes):
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid image file."
+        )
+
+    try:
+        with tempfile.TemporaryDirectory() as temp_dir:
+
+            output_path = os.path.join(
+                temp_dir,
+                "processed_image.png"
+            )
+
+            quality = process_image(
+                image_bytes,
+                output_path
+            )
+
+            return {
+                "status": "success",
+                "filename": image.filename,
+                "original_width": quality["width"],
+                "original_height": quality["height"],
+                "blur_score": quality["blur_score"],
+                "noise_level": quality["noise_level"],
+                "processed_format": "PNG"
+            }
+
+    except Exception as error:
+        raise HTTPException(
+            status_code=500,
+            detail=f"Image processing failed: {str(error)}"
+        )
+
+
+# Virtual Try-On API
 @app.post("/virtual-tryon")
 async def virtual_tryon(
     person_image: UploadFile = File(...),
@@ -134,24 +251,36 @@ async def virtual_tryon(
             detail="Invalid clothing image."
         )
 
-    output_path = None
-
     try:
+
         with tempfile.TemporaryDirectory() as temp_dir:
 
-            person_path = os.path.join(temp_dir, "person.png")
-            clothing_path = os.path.join(temp_dir, "clothing.png")
+            person_path = os.path.join(
+                temp_dir,
+                "person.png"
+            )
+
+            clothing_path = os.path.join(
+                temp_dir,
+                "clothing.png"
+            )
 
             # Process person image
-            process_image(person_bytes, person_path)
+            person_quality = process_image(
+                person_bytes,
+                person_path
+            )
 
             # Process clothing image
-            process_image(clothing_bytes, clothing_path)
+            clothing_quality = process_image(
+                clothing_bytes,
+                clothing_path
+            )
 
             # Connect to IDM-VTON
             client = Client("yisol/IDM-VTON")
 
-            # Generate virtual try-on
+            # Generate AI Virtual Try-On
             result = await run_in_threadpool(
                 client.predict,
                 {
